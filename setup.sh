@@ -2,23 +2,22 @@
 # ============================================================
 #  Intel Ultra 9 - Ubuntu 24.04 Full Setup Script
 #  Reformmed Machine Setup
-#  Usage: bash setup.sh
+#  Usage: sudo bash setup.sh
 # ============================================================
 
-set -e  # Exit on any error
+set -e
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
 log()    { echo -e "${GREEN}[INFO]${NC} $1"; }
 warn()   { echo -e "${YELLOW}[WARN]${NC} $1"; }
 section(){ echo -e "\n${BLUE}========== $1 ==========${NC}\n"; }
 error()  { echo -e "${RED}[ERROR]${NC} $1"; exit 1; }
 
-# ─── Require sudo ────────────────────────────────────────────
 if [ "$EUID" -ne 0 ]; then
   error "Please run as root: sudo bash setup.sh"
 fi
@@ -111,14 +110,14 @@ else
 fi
 
 # ============================================================
-section "7. DISABLE WAYLAND → ENABLE X11"
+section "7. DISABLE WAYLAND — ENABLE X11"
 # ============================================================
-GDMCONF="/etc/gdm3/custom.conf"
-if grep -q "#WaylandEnable=false" "$GDMCONF" 2>/dev/null; then
-  sed -i 's/#WaylandEnable=false/WaylandEnable=false/' "$GDMCONF"
+GDMCONF_PATH="/etc/gdm3/custom.conf"
+if grep -q "#WaylandEnable=false" "$GDMCONF_PATH" 2>/dev/null; then
+  sed -i 's/#WaylandEnable=false/WaylandEnable=false/' "$GDMCONF_PATH"
   log "Wayland disabled in GDM config."
-elif ! grep -q "WaylandEnable=false" "$GDMCONF" 2>/dev/null; then
-  echo "WaylandEnable=false" >> "$GDMCONF"
+elif ! grep -q "WaylandEnable=false" "$GDMCONF_PATH" 2>/dev/null; then
+  echo "WaylandEnable=false" >> "$GDMCONF_PATH"
   log "WaylandEnable=false added to GDM config."
 else
   log "Wayland already disabled — skipping."
@@ -209,8 +208,8 @@ if ! dpkg -l | grep -q intel-level-zero-npu; then
   wget -q "$NPU_URL" -O "$NPU_DIR/$NPU_TAR"
   tar -xzf "$NPU_DIR/$NPU_TAR" -C "$NPU_DIR"
 
-  dpkg -i "$NPU_DIR/intel-fw-npu_${NPU_VER}_ubuntu24.04_amd64.deb"             || true
-  dpkg -i "$NPU_DIR/intel-level-zero-npu_${NPU_VER}_ubuntu24.04_amd64.deb"     || true
+  dpkg -i "$NPU_DIR/intel-fw-npu_${NPU_VER}_ubuntu24.04_amd64.deb"              || true
+  dpkg -i "$NPU_DIR/intel-level-zero-npu_${NPU_VER}_ubuntu24.04_amd64.deb"      || true
   dpkg -i "$NPU_DIR/intel-driver-compiler-npu_${NPU_VER}_ubuntu24.04_amd64.deb" || true
   apt-get install -f -y
   log "Intel NPU drivers installed."
@@ -244,9 +243,6 @@ pip install openvino openvino-dev -q
 echo "OpenVINO installed in venv."
 EOF
 
-log "Python venv + OpenVINO ready at $PROJ_DIR/.venv"
-
-# Write the device detection test script
 cat > "$PROJ_DIR/test_openvino.py" <<'PYEOF'
 from openvino import Core
 
@@ -276,7 +272,7 @@ if __name__ == "__main__":
 PYEOF
 
 chown -R "$REAL_USER:$REAL_USER" "$PROJ_DIR"
-log "OpenVINO test script saved → $PROJ_DIR/test_openvino.py"
+log "OpenVINO test script saved at $PROJ_DIR/test_openvino.py"
 
 # ============================================================
 section "15. QDRANT (via Docker)"
@@ -295,13 +291,36 @@ else
 fi
 
 # ============================================================
-section "16. DISABLE GNOME ANIMATIONS"
+section "16. INTEL GPU TOOLS & HTOP"
+# ============================================================
+apt install -y intel-gpu-tools htop
+log "intel-gpu-tools and htop installed."
+
+# ============================================================
+section "17. NPUTOP"
+# ============================================================
+if ! command -v nputop &>/dev/null; then
+  log "Installing Rust (required for nputop)..."
+  sudo -u "$REAL_USER" bash <<'RUSTEOF'
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"
+git clone https://github.com/ZoLArk173/nputop.git /tmp/nputop_build
+cd /tmp/nputop_build
+cargo install --path .
+RUSTEOF
+  log "nputop installed."
+else
+  log "nputop already installed — skipping."
+fi
+
+# ============================================================
+section "18. DISABLE GNOME ANIMATIONS"
 # ============================================================
 sudo -u "$REAL_USER" gsettings set org.gnome.desktop.interface enable-animations false 2>/dev/null || \
   warn "Could not disable GNOME animations (may need a desktop session)."
 
 # ============================================================
-section "17. NVTOP (GPU Monitor)"
+section "19. NVTOP (GPU Monitor)"
 # ============================================================
 if ! command -v nvtop &>/dev/null; then
   apt install -y nvtop
@@ -328,6 +347,9 @@ echo -e "${GREEN}║  ✅ Intel GPU Drivers                        ║${NC}"
 echo -e "${GREEN}║  ✅ Intel NPU Drivers v1.28.0                ║${NC}"
 echo -e "${GREEN}║  ✅ OpenVINO (CPU + GPU + NPU)               ║${NC}"
 echo -e "${GREEN}║  ✅ Qdrant (Docker container)                ║${NC}"
+echo -e "${GREEN}║  ✅ Intel GPU Tools                          ║${NC}"
+echo -e "${GREEN}║  ✅ htop                                     ║${NC}"
+echo -e "${GREEN}║  ✅ nputop                                   ║${NC}"
 echo -e "${GREEN}║  ✅ nvtop                                    ║${NC}"
 echo -e "${GREEN}╠══════════════════════════════════════════════╣${NC}"
 echo -e "${YELLOW}║  ⚠  REBOOT REQUIRED for:                    ║${NC}"
