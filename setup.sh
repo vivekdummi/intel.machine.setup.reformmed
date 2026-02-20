@@ -38,12 +38,45 @@ apt install -y \
   libssl-dev libffi-dev libreadline-dev zlib1g-dev \
   libbz2-dev libsqlite3-dev libncurses-dev libgdbm-dev \
   liblzma-dev tk-dev uuid-dev pkg-config \
-  wget gpg ca-certificates gnupg lsb-release
+  wget gpg ca-certificates gnupg lsb-release \
+  libncursesw5-dev libgdbm-compat-dev
 
 log "Base packages installed."
 
 # ============================================================
-section "2. GOOGLE CHROME"
+section "2. PYTHON 3.10.0 (from source)"
+# ============================================================
+PYTHON_VERSION="3.10.0"
+PYTHON_TAR="Python-${PYTHON_VERSION}.tgz"
+PYTHON_URL="https://www.python.org/ftp/python/${PYTHON_VERSION}/${PYTHON_TAR}"
+PYTHON_SRC="/tmp/Python-${PYTHON_VERSION}"
+
+if ! python3.10 --version 2>/dev/null | grep -q "3.10.0"; then
+  log "Downloading Python ${PYTHON_VERSION}..."
+  wget -q "$PYTHON_URL" -O "/tmp/$PYTHON_TAR"
+
+  log "Extracting Python ${PYTHON_VERSION}..."
+  tar -xzf "/tmp/$PYTHON_TAR" -C /tmp
+
+  log "Building Python ${PYTHON_VERSION} from source (this takes 5-10 mins)..."
+  cd "$PYTHON_SRC"
+  ./configure --enable-optimizations --with-ensurepip=install
+  make -j$(nproc)
+  make altinstall   # altinstall keeps system python3 safe
+
+  log "Python ${PYTHON_VERSION} installed!"
+  python3.10 --version
+
+  # Update pip for 3.10
+  python3.10 -m pip install --upgrade pip
+  cd ~
+  rm -rf /tmp/Python-${PYTHON_VERSION} /tmp/$PYTHON_TAR
+else
+  log "Python 3.10.0 already installed — skipping."
+fi
+
+# ============================================================
+section "3. GOOGLE CHROME"
 # ============================================================
 if ! command -v google-chrome &>/dev/null; then
   wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -O /tmp/chrome.deb
@@ -55,7 +88,7 @@ else
 fi
 
 # ============================================================
-section "3. SSH SERVER"
+section "4. SSH SERVER"
 # ============================================================
 apt install -y openssh-server
 systemctl enable ssh
@@ -63,7 +96,7 @@ systemctl start ssh
 log "SSH server enabled and started."
 
 # ============================================================
-section "4. VS CODE"
+section "5. VS CODE"
 # ============================================================
 if ! command -v code &>/dev/null; then
   wget -qO- https://packages.microsoft.com/keys/microsoft.asc | \
@@ -81,7 +114,7 @@ else
 fi
 
 # ============================================================
-section "5. PYCHARM COMMUNITY"
+section "6. PYCHARM COMMUNITY"
 # ============================================================
 if ! snap list pycharm-community &>/dev/null 2>&1; then
   snap install pycharm-community --classic
@@ -91,7 +124,7 @@ else
 fi
 
 # ============================================================
-section "6. ANYDESK"
+section "7. ANYDESK"
 # ============================================================
 if ! command -v anydesk &>/dev/null; then
   wget -qO - https://keys.anydesk.com/repos/DEB-GPG-KEY | \
@@ -110,7 +143,7 @@ else
 fi
 
 # ============================================================
-section "7. DISABLE WAYLAND — ENABLE X11"
+section "8. DISABLE WAYLAND — ENABLE X11"
 # ============================================================
 GDMCONF_PATH="/etc/gdm3/custom.conf"
 if grep -q "#WaylandEnable=false" "$GDMCONF_PATH" 2>/dev/null; then
@@ -124,7 +157,7 @@ else
 fi
 
 # ============================================================
-section "8. DOCKER"
+section "9. DOCKER"
 # ============================================================
 if ! command -v docker &>/dev/null; then
   install -m 0755 -d /etc/apt/keyrings
@@ -149,7 +182,7 @@ else
 fi
 
 # ============================================================
-section "9. NODE.JS (v20)"
+section "10. NODE.JS (v20)"
 # ============================================================
 NODE_VER=$(node -v 2>/dev/null | grep -oP '\d+' | head -1 || echo 0)
 if [ "$NODE_VER" -lt 20 ]; then
@@ -161,7 +194,7 @@ else
 fi
 
 # ============================================================
-section "10. PM2 (Process Manager)"
+section "11. PM2 (Process Manager)"
 # ============================================================
 if ! command -v pm2 &>/dev/null; then
   npm install -g pm2
@@ -171,7 +204,7 @@ else
 fi
 
 # ============================================================
-section "11. INTEL GPU DRIVERS"
+section "12. INTEL GPU DRIVERS"
 # ============================================================
 if ! dpkg -l | grep -q intel-level-zero-gpu; then
   wget -qO - https://repositories.intel.com/gpu/intel-graphics.key | \
@@ -194,7 +227,7 @@ else
 fi
 
 # ============================================================
-section "12. INTEL NPU DRIVERS (v1.28.0)"
+section "13. INTEL NPU DRIVERS (v1.28.0)"
 # ============================================================
 NPU_VER="1.28.0.20251218-20347000698"
 NPU_DIR="$REAL_HOME/Downloads"
@@ -218,13 +251,13 @@ else
 fi
 
 # ============================================================
-section "13. USER PERMISSIONS (render group)"
+section "14. USER PERMISSIONS (render group)"
 # ============================================================
 usermod -a -G render "$REAL_USER"
 log "User '$REAL_USER' added to render group."
 
 # ============================================================
-section "14. PYTHON VIRTUAL ENV + OPENVINO"
+section "15. PYTHON 3.10 VIRTUAL ENV + OPENVINO"
 # ============================================================
 PROJ_DIR="$REAL_HOME/PycharmProjects/PythonProject"
 mkdir -p "$PROJ_DIR"
@@ -233,8 +266,8 @@ sudo -u "$REAL_USER" bash <<EOF
 cd "$PROJ_DIR"
 
 if [ ! -d ".venv" ]; then
-  python3 -m venv .venv
-  echo "Virtual environment created."
+  python3.10 -m venv .venv
+  echo "Virtual environment created with Python 3.10."
 fi
 
 source .venv/bin/activate
@@ -275,7 +308,7 @@ chown -R "$REAL_USER:$REAL_USER" "$PROJ_DIR"
 log "OpenVINO test script saved at $PROJ_DIR/test_openvino.py"
 
 # ============================================================
-section "15. QDRANT (via Docker)"
+section "16. QDRANT (via Docker)"
 # ============================================================
 if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -q '^qdrant$'; then
   log "Qdrant container already exists — starting it."
@@ -291,13 +324,13 @@ else
 fi
 
 # ============================================================
-section "16. INTEL GPU TOOLS & HTOP"
+section "17. INTEL GPU TOOLS & HTOP"
 # ============================================================
 apt install -y intel-gpu-tools htop
 log "intel-gpu-tools and htop installed."
 
 # ============================================================
-section "17. NPUTOP"
+section "18. NPUTOP"
 # ============================================================
 if ! command -v nputop &>/dev/null; then
   log "Installing Rust (required for nputop)..."
@@ -314,13 +347,13 @@ else
 fi
 
 # ============================================================
-section "18. DISABLE GNOME ANIMATIONS"
+section "19. DISABLE GNOME ANIMATIONS"
 # ============================================================
 sudo -u "$REAL_USER" gsettings set org.gnome.desktop.interface enable-animations false 2>/dev/null || \
   warn "Could not disable GNOME animations (may need a desktop session)."
 
 # ============================================================
-section "19. NVTOP (GPU Monitor)"
+section "20. NVTOP (GPU Monitor)"
 # ============================================================
 if ! command -v nvtop &>/dev/null; then
   apt install -y nvtop
@@ -335,6 +368,7 @@ echo -e "${GREEN}╔════════════════════
 echo -e "${GREEN}║   SETUP COMPLETE — Intel Ultra 9 Ready!      ║${NC}"
 echo -e "${GREEN}╠══════════════════════════════════════════════╣${NC}"
 echo -e "${GREEN}║  ✅ System packages & build tools            ║${NC}"
+echo -e "${GREEN}║  ✅ Python 3.10.0 (from source)              ║${NC}"
 echo -e "${GREEN}║  ✅ Google Chrome                            ║${NC}"
 echo -e "${GREEN}║  ✅ SSH Server                               ║${NC}"
 echo -e "${GREEN}║  ✅ VS Code                                  ║${NC}"
@@ -357,6 +391,9 @@ echo -e "${YELLOW}║     • render group (GPU/NPU access)          ║${NC}"
 echo -e "${YELLOW}║     • docker group                           ║${NC}"
 echo -e "${YELLOW}║     • X11 (Wayland disabled)                 ║${NC}"
 echo -e "${GREEN}╠══════════════════════════════════════════════╣${NC}"
+echo -e "${GREEN}║  Verify Python 3.10:                         ║${NC}"
+echo -e "${GREEN}║  python3.10 --version                        ║${NC}"
+echo -e "${GREEN}║                                              ║${NC}"
 echo -e "${GREEN}║  After reboot, test OpenVINO:                ║${NC}"
 echo -e "${GREEN}║  cd ~/PycharmProjects/PythonProject          ║${NC}"
 echo -e "${GREEN}║  source .venv/bin/activate                   ║${NC}"
